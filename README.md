@@ -28,7 +28,7 @@ Full requirements: `docs/specs/finops-foundry-model-usage.md` and the shareable 
 
 ## 0. Repo map (read this first)
 
-You work inside **one folder**: this repo. The open-source template it builds on is downloaded **into** `infra\template` by one script (`infra\scripts\setup-template.ps1`), pinned to the version we tested with our patch applied. The full picture, with what runs what, is at the top of [`infra/README.md`](infra/README.md).
+You work inside **one folder**: this repo. Microsoft's open-source template it builds on is **included** in `infra\template` (pinned at `dabecf2`, with our 3 changes already made, listed in `infra\template\OUR-CHANGES.md`). Nothing else has to be cloned. The full picture, with what runs what, is at the top of [`infra/README.md`](infra/README.md).
 
 ```
 whitecase_repo\                          THIS repo
@@ -36,13 +36,10 @@ whitecase_repo\                          THIS repo
 ├── docs\                                spec, diagram, Word doc, deployment log
 └── infra\
     ├── README.md                        step-by-step deployment
-    ├── template-patches\                our 3 fixes to the template
     ├── env-example\eu\                  example settings to copy
-    ├── scripts\
-    │   ├── setup-template.ps1           downloads + patches the template into infra\template
-    │   └── deploy.ps1                   runs one template stack
+    ├── scripts\deploy.ps1               runs one template stack
     ├── edge\                            our Terraform: Front Door + Application Gateways
-    └── template\                        Microsoft's template (created by setup-template.ps1, not committed)
+    └── template\                        Microsoft's template, included (see OUR-CHANGES.md)
         ├── stacks\                      what you deploy, one folder per step
         ├── modules\                     building blocks (leave alone)
         └── environments\eu, us\         your settings (copied from env-example)
@@ -82,10 +79,7 @@ Regions: the repo is set up for EU = `swedencentral`, US = `eastus2`. East US fa
 ## 3. Deploy
 
 ```powershell
-# 3.1 Download the template into infra\template (pinned version + our fixes, see section 5)
-.\infra\scripts\setup-template.ps1
-
-# 3.2 Create the environment folders (one per region) from the examples
+# 3.1 The template is already in infra\template (nothing to download). Create the environment folders (one per region) from the examples
 $t = "infra\template\environments"
 Copy-Item infra\env-example\eu $t\eu -Recurse
 Copy-Item infra\env-example\eu $t\us -Recurse
@@ -259,8 +253,8 @@ The mode is set once in `common.tfvars`:
 
 | Change | Where | Why |
 |---|---|---|
-| Key Vault secrets via ARM (`azapi_resource`) instead of `azurerm_key_vault_secret` | `modules/apim-telemetry` (in the patch) | Azure Policy forces Key Vault public access off, so data-plane writes from outside the VNet fail with 403. ARM writes work. |
-| `oid` recorded in `customDimension1` | `stacks/llm-backend-onboarding/fragments/frag-set-llm-usage.xml` (in the patch) | FinOps per user. Template left it as `NA`. |
+| Key Vault secrets via ARM (`azapi_resource`) instead of `azurerm_key_vault_secret` | `modules/apim-telemetry` (see `infra/template/OUR-CHANGES.md`) | Azure Policy forces Key Vault public access off, so data-plane writes from outside the VNet fail with 403. ARM writes work. |
+| `oid` recorded in `customDimension1` | `stacks/llm-backend-onboarding/fragments/frag-set-llm-usage.xml` (see `infra/template/OUR-CHANGES.md`) | FinOps per user. Template left it as `NA`. |
 | Access contracts with `key_vault.enabled = false` | `infra/env-example/*/contract-example.tfvars` | `modules/access-contract` still uses data-plane secrets. |
 | Local state | `infra/scripts/deploy.ps1` | Policy also closes the state storage account. |
 | Application Gateway + Front Door + WAF + peering | `infra/edge` (new) | Template has no edge. The Application Gateway NSG only admits Front Door, and the WAF requires this profile's `X-Azure-FDID`. |

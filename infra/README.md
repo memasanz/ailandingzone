@@ -4,7 +4,7 @@ This guide takes you from a clean machine to a working gateway: tools, code, `az
 
 ## Start here: how the repos fit together
 
-**You work inside one folder: this repo.** The Microsoft template is downloaded into `infra\template` by `infra\scripts\setup-template.ps1`, so there is nothing else to clone by hand.
+**You work inside one folder: this repo.** Microsoft's template is included in `infra\template` (pinned at `dabecf2`, our 3 changes already made, listed in `infra\template\OUR-CHANGES.md`), so there is nothing else to clone.
 
 ```
 whitecase_repo\                              THIS repo
@@ -12,13 +12,10 @@ whitecase_repo\                              THIS repo
 ├── docs\                                    Spec, diagram, Word doc, deployment log
 └── infra\
     ├── README.md                            This file: step-by-step deployment
-    ├── template-patches\                    Our 3 fixes to the template (a git patch)
     ├── env-example\eu\                      Example settings files (tfvars) to copy
-    ├── scripts\
-    │   ├── setup-template.ps1               Downloads the template at the tested version + applies our patch
-    │   └── deploy.ps1                       Runs ONE template stack (local state)
+    ├── scripts\deploy.ps1                   Runs ONE template stack (local state)
     ├── edge\                                OUR Terraform: Front Door + App Gateways
-    └── template\                            The open-source TEMPLATE (Microsoft, not ours; created by setup-template.ps1, not committed)
+    └── template\                            The open-source TEMPLATE (Microsoft's code, included here; our 3 changes are in OUR-CHANGES.md)
         ├── stacks\                          The things you deploy, one folder each
         ├── modules\                         Building blocks the stacks use (you don't touch)
         └── environments\                    YOUR settings: one folder per region (you create these)
@@ -49,7 +46,7 @@ whitecase_repo\                              THIS repo
 
 There are two layers: the open-source **template** (stacks that call modules) and our own **edge** stack.
 
-### 1. Template (`terraform-ai-gateway-landing-zone`)
+### 1. Template (`infra\template`, Microsoft's `terraform-ai-gateway-landing-zone`)
 
 Each **stack** is a separate Terraform root with its own state, run one at a time in the order below. The stack code is thin and calls shared **modules**.
 
@@ -73,7 +70,7 @@ Conventions that hold across the stacks:
 
 ### 2. Our additions
 
-- **Patch** (`template-patches\`): 3 files in the template.
+- **Changes inside the template** (3 files, listed in `template\OUR-CHANGES.md`):
   - `modules\apim-telemetry` writes Key Vault secrets through ARM.
   - `frag-set-llm-usage.xml` records the `oid`.
 - **`edge\`**: a single Terraform root, not a template stack.
@@ -87,7 +84,7 @@ Conventions that hold across the stacks:
 
 | Path | What it is |
 |---|---|
-| `template-patches/` | Our three fixes to the open-source template, as a git patch |
+| `template/` | Microsoft's open-source template, included. Our 3 changes are in `template/OUR-CHANGES.md` |
 | `env-example/eu/` | Example tfvars (placeholders) for one region |
 | `scripts/deploy.ps1` | Runs one template stack with local Terraform state |
 | `edge/` | Our own Terraform for Application Gateways + Front Door + WAF + peering |
@@ -124,16 +121,13 @@ terraform version             # 1.11 or later
 
 ## 3. Get the code
 
-The template is downloaded **into this repo** (`infra\template`) by one script. It clones Microsoft's repo, checks out the version we tested (`dabecf2`) and applies our patch.
+The template is already in this repo (`infra\template`, Microsoft's code at `dabecf2` with our 3 changes made; see `infra\template\OUR-CHANGES.md`). Nothing else to clone.
 
 ```powershell
 mkdir C:\repos ; cd C:\repos
 git clone <this-repo-url> whitecase_repo
 cd whitecase_repo
-.\infra\scripts\setup-template.ps1       # prints the 3 patched files when done
 ```
-
-Safe to re-run. If it reports a failure on the patch, the template moved on; the script always uses `dabecf2`, so check that the clone is not locally modified.
 
 ## 4. Decide your values
 
@@ -395,7 +389,7 @@ customMetrics
 
 | Symptom | Likely cause and fix |
 |---|---|
-| `git apply` fails | Re-run `.\infra\scripts\setup-template.ps1`; if the template folder was edited by hand, delete `infra\template` (not `environments` with state; move that out first) and run it again. |
+| Template code looks different from the docs | `infra\template` is a pinned copy (`dabecf2`) plus 3 changes (`OUR-CHANGES.md`). Don't swap in a newer template without re-applying them. |
 | Key Vault `403` during `platform` | Policy closes Key Vault to the public. The patch writes secrets through ARM; confirm the patch is applied. |
 | `QuotaExceeded` / capacity error | Different region or SKU; check quota first. |
 | Front Door 404 | Route not propagated yet; wait up to 20 minutes. |
