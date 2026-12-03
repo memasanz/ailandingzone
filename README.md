@@ -28,7 +28,7 @@ Full requirements: `docs/specs/finops-foundry-model-usage.md` and the shareable 
 
 ## 0. Repo map (read this first)
 
-You work with **two folders side by side**: this repo (our docs and additions) and the open-source template it builds on. The full picture, with what runs what, is at the top of [`infra/README.md`](infra/README.md).
+You work inside **one folder**: this repo. The open-source template it builds on is downloaded **into** `infra\template` by one script (`infra\scripts\setup-template.ps1`), pinned to the version we tested with our patch applied. The full picture, with what runs what, is at the top of [`infra/README.md`](infra/README.md).
 
 ```
 whitecase_repo\                          THIS repo
@@ -38,13 +38,14 @@ whitecase_repo\                          THIS repo
     ├── README.md                        step-by-step deployment
     ├── template-patches\                our 3 fixes to the template
     ├── env-example\eu\                  example settings to copy
-    ├── scripts\deploy.ps1               runs one template stack
-    └── edge\                            our Terraform: Front Door + Application Gateways
-
-terraform-ai-gateway-landing-zone\       Microsoft's template (a separate clone, not ours)
-├── stacks\                              what you deploy, one folder per step
-├── modules\                             building blocks (leave alone)
-└── environments\eu, us\                 your settings (copied from env-example)
+    ├── scripts\
+    │   ├── setup-template.ps1           downloads + patches the template into infra\template
+    │   └── deploy.ps1                   runs one template stack
+    ├── edge\                            our Terraform: Front Door + Application Gateways
+    └── template\                        Microsoft's template (created by setup-template.ps1, not committed)
+        ├── stacks\                      what you deploy, one folder per step
+        ├── modules\                     building blocks (leave alone)
+        └── environments\eu, us\         your settings (copied from env-example)
 ```
 
 Gateway per region = template stacks, run with `deploy.ps1`. Public entry (Front Door + WAF + Application Gateways) = `infra\edge`, run once with `terraform apply`.
@@ -81,15 +82,11 @@ Regions: the repo is set up for EU = `swedencentral`, US = `eastus2`. East US fa
 ## 3. Deploy
 
 ```powershell
-# 3.1 Get the template and apply our fixes (see section 5)
-git clone https://github.com/Azure/terraform-ai-gateway-landing-zone.git
-cd terraform-ai-gateway-landing-zone
-git checkout dabecf2                                   # the version we tested
-git apply --ignore-whitespace ..\whitecase_repo\infra\template-patches\ai-gateway-landing-zone.patch
-cd ..\whitecase_repo
+# 3.1 Download the template into infra\template (pinned version + our fixes, see section 5)
+.\infra\scripts\setup-template.ps1
 
 # 3.2 Create the environment folders (one per region) from the examples
-$t = "..\terraform-ai-gateway-landing-zone\environments"
+$t = "infra\template\environments"
 Copy-Item infra\env-example\eu $t\eu -Recurse
 Copy-Item infra\env-example\eu $t\us -Recurse
 # Edit the tfvars: subscription_id, your object id, publisher email, tags.
@@ -114,7 +111,7 @@ $env_ = 'eu'      # repeat with 'us'
 ```powershell
 cd infra\edge
 Copy-Item both.tfvars.example both.tfvars       # fill in subscription id and the two APIM names
-# APIM names:  terraform output -state=..\..\..\terraform-ai-gateway-landing-zone\environments\eu\platform.tfstate apim_name
+# APIM names:  terraform output -state=..\template\environments\eu\platform.tfstate apim_name
 terraform init
 terraform apply -var-file=both.tfvars
 ```
