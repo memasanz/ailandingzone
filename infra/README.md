@@ -2,6 +2,48 @@
 
 This guide takes you from a clean machine to a working gateway: tools, code, `az login`, the stacks, the edge, tests, lock-down and teardown. Sections 1-6 are setup, up to and including `az login`; sections 7-13 are the deployment. Background and design are in the [main README](../README.md).
 
+## Start here: how the repos fit together
+
+**You work with two folders side by side.** Only one of them is this repo.
+
+```
+C:\repos\
+├── whitecase_repo\                          THIS repo (ours): docs + our additions
+│   ├── README.md                            Overview, design, how to add users
+│   ├── docs\                                Spec, diagram, Word doc, deployment log
+│   └── infra\
+│       ├── README.md                        This file: step-by-step deployment
+│       ├── template-patches\                Our 3 fixes to the template (a git patch)
+│       ├── env-example\eu\                  Example settings files (tfvars) to copy
+│       ├── scripts\deploy.ps1               Runs ONE template stack (local state)
+│       └── edge\                            OUR Terraform: Front Door + App Gateways
+│
+└── terraform-ai-gateway-landing-zone\       The open-source TEMPLATE (Microsoft, not ours)
+    ├── stacks\                              The things you deploy, one folder each
+    ├── modules\                             Building blocks the stacks use (you don't touch)
+    └── environments\                        YOUR settings: one folder per region (you create these)
+        ├── eu\                              (copied from whitecase_repo\infra\env-example\eu)
+        └── us\
+```
+
+**What runs what**
+
+| You run | Which deploys | Code lives in | Settings come from | State is saved in |
+|---|---|---|---|---|
+| `deploy.ps1 -Env eu -Stack <name>` (6 times, in order) | The gateway itself in one region (network, APIM, Foundry, policies, contracts) | Template `stacks\<name>` | Template `environments\eu\*.tfvars` | Template `environments\eu\<name>.tfstate` |
+| `terraform apply` inside `infra\edge` (once) | Front Door, WAF, Application Gateways, peering for **both** regions | Ours, `infra\edge\main.tf` | `infra\edge\both.tfvars` | `infra\edge\terraform.tfstate` |
+
+**Why it is split this way**
+
+- The template does the heavy lifting and gets updates from Microsoft, so we did not copy it. We pin a version (`dabecf2`) and apply a small patch.
+- The template has no public entry point, so Front Door and the Application Gateways are our own stack (`edge`), applied after the gateway exists.
+- Each region is its own set of stacks with its own state. Deploy EU and US separately; the edge then joins them.
+
+**Notes**
+
+- The Microsoft deployment guide that mentions `deploy.sh`, `dev.tfvars` and `enable_*` flags describes an older layout. The current template uses `stacks\`, and `deploy.ps1` here is our own script, not Microsoft's.
+- Nothing in `whitecase_repo` needs to be copied into the template except the settings files (step 7) and the patch (step 3).
+
 ## How the Terraform is structured
 
 There are two layers: the open-source **template** (stacks that call modules) and our own **edge** stack.

@@ -26,6 +26,29 @@ Everything here was deployed and tested; results and gotchas are in [`docs/deplo
 ```
 Full requirements: `docs/specs/finops-foundry-model-usage.md` and the shareable Word version `docs/AI-Gateway-FinOps-Requirements.docx`.
 
+## 0. Repo map (read this first)
+
+You work with **two folders side by side**: this repo (our docs and additions) and the open-source template it builds on. The full picture, with what runs what, is at the top of [`infra/README.md`](infra/README.md).
+
+```
+whitecase_repo\                          THIS repo
+├── README.md                            this file: overview, design, how to add users
+├── docs\                                spec, diagram, Word doc, deployment log
+└── infra\
+    ├── README.md                        step-by-step deployment
+    ├── template-patches\                our 3 fixes to the template
+    ├── env-example\eu\                  example settings to copy
+    ├── scripts\deploy.ps1               runs one template stack
+    └── edge\                            our Terraform: Front Door + Application Gateways
+
+terraform-ai-gateway-landing-zone\       Microsoft's template (a separate clone, not ours)
+├── stacks\                              what you deploy, one folder per step
+├── modules\                             building blocks (leave alone)
+└── environments\eu, us\                 your settings (copied from env-example)
+```
+
+Gateway per region = template stacks, run with `deploy.ps1`. Public entry (Front Door + WAF + Application Gateways) = `infra\edge`, run once with `terraform apply`.
+
 ---
 
 ## 1. What gets created (per region unless noted)
