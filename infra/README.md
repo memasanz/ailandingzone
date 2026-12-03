@@ -1,8 +1,46 @@
-# Deploy guide: get ready, up to `az login`
+# Deploy guide: structure, setup and deployment
 
 This guide takes you from a clean machine to a working gateway: tools, code, `az login`, the stacks, the edge, tests, lock-down and teardown. Sections 1-6 are setup, up to and including `az login`; sections 7-13 are the deployment. Background and design are in the [main README](../README.md).
 
-Folder map:
+## How the Terraform is structured
+
+There are two layers: the open-source **template** (stacks that call modules) and our own **edge** stack.
+
+### 1. Template (`terraform-ai-gateway-landing-zone`)
+
+Each **stack** is a separate Terraform root with its own state, run one at a time in the order below. The stack code is thin and calls shared **modules**.
+
+| Stack | What it creates | Main modules it uses |
+|---|---|---|
+| `bootstrap` | Resource groups, state storage account, pipeline identities | n/a |
+| `network` | VNet, subnets, NSGs, private DNS zones | `networking`, `private-dns` |
+| `platform` | APIM, Foundry accounts and models, Key Vault, Event Hub, Cosmos DB, Logic App, App Insights, identities, policies | `apim`, `foundry`, `key-vault`, `eventhub`, `cosmosdb`, `logic-app`, `monitoring`, `apim-telemetry` |
+| `gateway-config` | APIM APIs, named values, shared policy fragments | `gateway-api`, `apim-policy-fragments` |
+| `llm-backend-onboarding` | One backend per model or region, routing, and the token-metric fragment | `llm-routing`, `apim-policy-fragments` |
+| `access-contracts` | One APIM product and subscription per use case, with the allow-list and token limits | `access-contract` |
+| `identity` (optional) | Entra app for token validation | `gateway-entra-app` |
+| `app-hosting` (unused) | App Service Environment | `app-hosting` |
+
+Conventions that hold across the stacks:
+
+- Each stack has the same file set: `variables.common.tf` (shared inputs), `naming.tf` (the `naming` module), `locals.tf`, `providers.tf`, `backend.tf`, `outputs.tf`.
+- Later stacks find earlier resources **by name** (`data` lookups), not by passing state between them. That is why `network_mode` matters: `greenfield` looks things up, while `alz_spoke` and `byo` pass IDs in (README section 4d).
+- Inputs come from `environments\<env>\common.tfvars` plus `<stack>.tfvars`. One folder per region.
+- State: the template's backend is remote storage. `deploy.ps1` overrides it to local by writing `backend_override.tf` into each stack and storing state at `environments\<env>\<stack>.tfstate`.
+
+### 2. Our additions
+
+- **Patch** (`template-patches\`): 3 files in the template.
+  - `modules\apim-telemetry` writes Key Vault secrets through ARM.
+  - `frag-set-llm-usage.xml` records the `oid`.
+- **`edge\`**: a single Terraform root, not a template stack.
+  - Inputs: `regions` is a map with one entry per region (resource group, VNet name, `appgw_prefix`, APIM host), plus `allowed_client_cidrs` and `name_prefix`.
+  - Per region (`for_each`): looks up the existing VNet, then creates the subnet, NSG, public IP, WAF policy, Application Gateway (with the `/eu` and `/us` prefix rewrite) and the peering.
+  - Global: Front Door Premium (profile, endpoint, origin group, origins, route, WAF policy, security policy).
+  - Outputs: `front_door_hostname` and `front_door_id`.
+  - State: local, `edge\terraform.tfstate`.
+
+### Folder map (this `infra\` folder)
 
 | Path | What it is |
 |---|---|
