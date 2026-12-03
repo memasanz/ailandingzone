@@ -6,8 +6,11 @@ This repo = the design (`docs/`) + a thin layer on top of the open-source templa
 [`Azure/terraform-ai-gateway-landing-zone`](https://github.com/Azure/terraform-ai-gateway-landing-zone) (`infra/`).
 Everything here was deployed and tested; results and gotchas are in [`docs/deployment-log.md`](docs/deployment-log.md).
 
+![AI Gateway Landing Zone architecture](docs/ai-gateway-landing-zone.png)
+
+*Source: `docs/ai-gateway-landing-zone.drawio` (edit in draw.io, re-export the PNG). Simplified view:*
+
 ```
- Client ──► Front Door Premium (WAF, /eu/* and /us/*, failover)
                 │            │
         ┌───────▼──┐    ┌────▼─────┐        one VNet per region (peered)
         │ App GW   │    │ App GW   │        WAF v2, only Front Door can reach it
@@ -21,7 +24,7 @@ Everything here was deployed and tested; results and gotchas are in [`docs/deplo
             │Foundry │  │Foundry │
             └────────┘  └────────┘
 ```
-Diagram: `docs/ai-gateway-landing-zone.drawio` / `.png`. Full requirements: `docs/specs/finops-foundry-model-usage.md` and the shareable Word version `docs/AI-Gateway-FinOps-Requirements.docx`.
+Full requirements: `docs/specs/finops-foundry-model-usage.md` and the shareable Word version `docs/AI-Gateway-FinOps-Requirements.docx`.
 
 ---
 
