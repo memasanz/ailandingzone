@@ -4,45 +4,46 @@ This guide takes you from a clean machine to a working gateway: tools, code, `az
 
 ## Start here: how the repos fit together
 
-**You work with two folders side by side.** Only one of them is this repo.
+**You work inside one folder: this repo.** The Microsoft template is downloaded into `infra\template` by `infra\scripts\setup-template.ps1`, so there is nothing else to clone by hand.
 
 ```
-C:\repos\
-├── whitecase_repo\                          THIS repo (ours): docs + our additions
-│   ├── README.md                            Overview, design, how to add users
-│   ├── docs\                                Spec, diagram, Word doc, deployment log
-│   └── infra\
-│       ├── README.md                        This file: step-by-step deployment
-│       ├── template-patches\                Our 3 fixes to the template (a git patch)
-│       ├── env-example\eu\                  Example settings files (tfvars) to copy
-│       ├── scripts\deploy.ps1               Runs ONE template stack (local state)
-│       └── edge\                            OUR Terraform: Front Door + App Gateways
-│
-└── terraform-ai-gateway-landing-zone\       The open-source TEMPLATE (Microsoft, not ours)
-    ├── stacks\                              The things you deploy, one folder each
-    ├── modules\                             Building blocks the stacks use (you don't touch)
-    └── environments\                        YOUR settings: one folder per region (you create these)
-        ├── eu\                              (copied from whitecase_repo\infra\env-example\eu)
-        └── us\
+whitecase_repo\                              THIS repo
+├── README.md                                Overview, design, how to add users
+├── docs\                                    Spec, diagram, Word doc, deployment log
+└── infra\
+    ├── README.md                            This file: step-by-step deployment
+    ├── template-patches\                    Our 3 fixes to the template (a git patch)
+    ├── env-example\eu\                      Example settings files (tfvars) to copy
+    ├── scripts\
+    │   ├── setup-template.ps1               Downloads the template at the tested version + applies our patch
+    │   └── deploy.ps1                       Runs ONE template stack (local state)
+    ├── edge\                                OUR Terraform: Front Door + App Gateways
+    └── template\                            The open-source TEMPLATE (Microsoft, not ours; created by setup-template.ps1, not committed)
+        ├── stacks\                          The things you deploy, one folder each
+        ├── modules\                         Building blocks the stacks use (you don't touch)
+        └── environments\                    YOUR settings: one folder per region (you create these)
+            ├── eu\                          (copied from infra\env-example\eu)
+            └── us\
 ```
 
 **What runs what**
 
 | You run | Which deploys | Code lives in | Settings come from | State is saved in |
 |---|---|---|---|---|
-| `deploy.ps1 -Env eu -Stack <name>` (6 times, in order) | The gateway itself in one region (network, APIM, Foundry, policies, contracts) | Template `stacks\<name>` | Template `environments\eu\*.tfvars` | Template `environments\eu\<name>.tfstate` |
+| `deploy.ps1 -Env eu -Stack <name>` (6 times, in order) | The gateway itself in one region (network, APIM, Foundry, policies, contracts) | `infra\template\stacks\<name>` | `infra\template\environments\eu\*.tfvars` | `infra\template\environments\eu\<name>.tfstate` |
 | `terraform apply` inside `infra\edge` (once) | Front Door, WAF, Application Gateways, peering for **both** regions | Ours, `infra\edge\main.tf` | `infra\edge\both.tfvars` | `infra\edge\terraform.tfstate` |
 
 **Why it is split this way**
 
-- The template does the heavy lifting and gets updates from Microsoft, so we did not copy it. We pin a version (`dabecf2`) and apply a small patch.
+- The template does the heavy lifting and gets updates from Microsoft, so we did not copy its code into git. The setup script pins a version (`dabecf2`) and applies a small patch.
 - The template has no public entry point, so Front Door and the Application Gateways are our own stack (`edge`), applied after the gateway exists.
 - Each region is its own set of stacks with its own state. Deploy EU and US separately; the edge then joins them.
 
 **Notes**
 
 - The Microsoft deployment guide that mentions `deploy.sh`, `dev.tfvars` and `enable_*` flags describes an older layout. The current template uses `stacks\`, and `deploy.ps1` here is our own script, not Microsoft's.
-- Nothing in `whitecase_repo` needs to be copied into the template except the settings files (step 7) and the patch (step 3).
+- The only things that go into the template folder are the settings files (step 7). The patch is applied for you by the setup script.
+- `infra\template` and all state and tfvars are git-ignored. Back up `infra\template\environments` (it holds the state).
 
 ## How the Terraform is structured
 
@@ -123,20 +124,16 @@ terraform version             # 1.11 or later
 
 ## 3. Get the code
 
-Put the two repos **side by side** (the scripts expect the template in `..\terraform-ai-gateway-landing-zone`):
+The template is downloaded **into this repo** (`infra\template`) by one script. It clones Microsoft's repo, checks out the version we tested (`dabecf2`) and applies our patch.
 
 ```powershell
 mkdir C:\repos ; cd C:\repos
 git clone <this-repo-url> whitecase_repo
-git clone https://github.com/Azure/terraform-ai-gateway-landing-zone.git
-cd terraform-ai-gateway-landing-zone
-git checkout dabecf2                 # the template version we tested
-git apply --ignore-whitespace ..\whitecase_repo\infra\template-patches\ai-gateway-landing-zone.patch
-git status --short                   # should list 3 modified files
-cd ..\whitecase_repo
+cd whitecase_repo
+.\infra\scripts\setup-template.ps1       # prints the 3 patched files when done
 ```
 
-If `git apply` complains, the template moved on; stay on `dabecf2`.
+Safe to re-run. If it reports a failure on the patch, the template moved on; the script always uses `dabecf2`, so check that the clone is not locally modified.
 
 ## 4. Decide your values
 
@@ -186,7 +183,7 @@ Notes:
 One folder per region inside the template clone. Run from the `whitecase_repo` folder:
 
 ```powershell
-$t = "..\terraform-ai-gateway-landing-zone\environments"
+$t = "infra\template\environments"
 Copy-Item infra\env-example\eu $t\eu -Recurse
 Copy-Item infra\env-example\eu $t\us -Recurse
 ```
@@ -322,7 +319,7 @@ $e = 'eu'                  # then repeat everything with 'us'
 ```
 
 - To preview without changing anything, add `-PlanOnly`.
-- State is **local**: `..\terraform-ai-gateway-landing-zone\environments\<env>\*.tfstate`. Back it up and never delete it. These files can hold secrets and are git-ignored.
+- State is **local**: `infra\template\environments\<env>\*.tfstate`. Back it up and never delete it. These files can hold secrets and are git-ignored.
 - If a run fails, read the error, fix it and run the same command again; Terraform picks up where it stopped.
 - If `platform` fails on quota or capacity, change the region or SKU in the tfvars. A failed region leaves a partial resource group; re-running `platform` in the same environment is safe.
 
@@ -338,8 +335,8 @@ Copy-Item both.tfvars.example both.tfvars
 Edit `both.tfvars`: subscription ID, and for each region the resource group, VNet name, `appgw_prefix` (a free `/24` in that VNet) and the APIM host name. Get the APIM names:
 
 ```powershell
-terraform output -state=..\..\..\terraform-ai-gateway-landing-zone\environments\eu\platform.tfstate apim_name
-terraform output -state=..\..\..\terraform-ai-gateway-landing-zone\environments\us\platform.tfstate apim_name
+terraform output -state=..\template\environments\eu\platform.tfstate apim_name
+terraform output -state=..\template\environments\us\platform.tfstate apim_name
 ```
 
 Then:
@@ -398,7 +395,7 @@ customMetrics
 
 | Symptom | Likely cause and fix |
 |---|---|
-| `git apply` fails | Template is not at `dabecf2`. `git checkout dabecf2`. |
+| `git apply` fails | Re-run `.\infra\scripts\setup-template.ps1`; if the template folder was edited by hand, delete `infra\template` (not `environments` with state; move that out first) and run it again. |
 | Key Vault `403` during `platform` | Policy closes Key Vault to the public. The patch writes secrets through ARM; confirm the patch is applied. |
 | `QuotaExceeded` / capacity error | Different region or SKU; check quota first. |
 | Front Door 404 | Route not propagated yet; wait up to 20 minutes. |
