@@ -2,7 +2,7 @@
 
 This guide takes you from a clean machine to a working gateway: tools, code, `az login`, the stacks, the edge, tests, lock-down and teardown. Sections 1-6 are setup, up to and including `az login`; sections 7-13 are the deployment. Background and design are in the [main README](../README.md).
 
-## Start here: how the repos fit together
+## Start here: how the repo fits together
 
 **You work inside one folder: this repo.** Microsoft's template is included in `infra\template` (pinned at `dabecf2`, our 3 changes already made, listed in `infra\template\OUR-CHANGES.md`), so there is nothing else to clone.
 
@@ -49,6 +49,17 @@ There are two layers: the open-source **template** (stacks that call modules) an
 ### 1. Template (`infra\template`, Microsoft's `terraform-ai-gateway-landing-zone`)
 
 Each **stack** is a separate Terraform root with its own state, run one at a time in the order below. The stack code is thin and calls shared **modules**.
+
+What the template folders are for:
+
+| Folder | Purpose |
+|---|---|
+| `template\stacks\` | What you deploy. One folder per step; you run these with `deploy.ps1`. |
+| `template\modules\` | Reusable building blocks the stacks call. You don't run or edit these (except our 3 changes). |
+| `template\environments\<env>\` | Your settings (tfvars) and local state, one folder per region. Git-ignored. |
+| `template\docs\`, `examples\`, `validation\`, `logicapp-src\` | Microsoft's docs, sample settings, acceptance tests and the Logic App code. Reference only. |
+
+**Where is the APIM?** It is created by `template\stacks\platform\apim.tf`, which calls the module `template\modules\apim`. Its telemetry (loggers, token metric) is `modules\apim-telemetry`. Our `edge` stack only looks the APIM up by name.
 
 | Stack | What it creates | Main modules it uses |
 |---|---|---|
