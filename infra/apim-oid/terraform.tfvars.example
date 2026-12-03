@@ -1,3 +1,0 @@
-subscription_id = "<YOUR-SUBSCRIPTION-ID>"
-resource_group  = "rg-wcgw-eu"
-apim_name       = "<EU-APIM-NAME>"
