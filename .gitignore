@@ -1,0 +1,34 @@
+# Terraform local state (can contain secrets; keep it backed up outside git)
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+crash.log
+crash.*.log
+.terraform/
+*.tfplan
+tfplan
+
+# Real environment values (commit only the *.example files and infra/env-example)
+*.tfvars
+!*.tfvars.example
+!infra/env-example/**/*.tfvars
+*.auto.tfvars
+
+# Local secrets and keys
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+secrets/
+
+# Tooling output
+.playwright-mcp/
+_tmp.md
+~$*.docx
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

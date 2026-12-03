@@ -1,0 +1,22 @@
+subscription_id = "<YOUR-SUBSCRIPTION-ID>"
+
+regions = {
+  eu = {
+    location       = "swedencentral"
+    resource_group = "rg-wcgw-eu"
+    vnet_name      = "vnet-wcgw-eu"
+    appgw_prefix   = "10.170.1.0/24"
+    apim_fqdn      = "<EU-APIM-NAME>.azure-api.net"
+  }
+  us = {
+    location       = "eastus2"
+    resource_group = "rg-wcgw-us2"
+    vnet_name      = "vnet-wcgw-us2"
+    appgw_prefix   = "10.171.1.0/24"
+    apim_fqdn      = "<US-APIM-NAME>.azure-api.net"
+  }
+}
+
+# Test value: open. Production = the firm's egress ranges.
+allowed_client_cidrs = ["0.0.0.0/0"]
+

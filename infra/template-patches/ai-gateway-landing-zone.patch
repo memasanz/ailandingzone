@@ -1,0 +1,77 @@
+diff --git a/modules/apim-telemetry/logger-credentials.tf b/modules/apim-telemetry/logger-credentials.tf
+index 67c117e..1fce634 100644
+--- a/modules/apim-telemetry/logger-credentials.tf
++++ b/modules/apim-telemetry/logger-credentials.tf
+@@ -37,16 +37,24 @@ resource "time_rotating" "logger_credentials" {
+   rotation_days = 60
+ }
+ 
+-resource "azurerm_key_vault_secret" "logger_credential" {
++# Created through ARM (management plane) so Terraform can run outside the VNet while the
++# vault's public network access is Disabled (forced by Azure Policy in this tenant).
++resource "azapi_resource" "logger_credential" {
+   for_each = toset(local.logger_credential_names)
+ 
+-  key_vault_id    = var.credentials_key_vault_id
+-  name            = "apim-${each.key}"
+-  value           = local.logger_credential_values[each.key]
+-  content_type    = "apim-logger-credential"
+-  expiration_date = timeadd(time_rotating.logger_credentials[0].rfc3339, "${90 * 24}h")
+-}
++  type      = "Microsoft.KeyVault/vaults/secrets@2023-07-01"
++  name      = "apim-${each.key}"
++  parent_id = var.credentials_key_vault_id
+ 
++  body = {
++    properties = {
++      value       = local.logger_credential_values[each.key]
++      contentType = "apim-logger-credential"
++      attributes  = { exp = 4102444800 } # fixed far-future expiry for the POC (ALZ requires an expiry)
++    }
++  }
++  response_export_values = ["properties.secretUri"]
++}
+ resource "azurerm_api_management_named_value" "logger_credential" {
+   for_each = toset(local.logger_credential_names)
+ 
+@@ -57,7 +65,7 @@ resource "azurerm_api_management_named_value" "logger_credential" {
+   secret              = true
+ 
+   value_from_key_vault {
+-    secret_id          = azurerm_key_vault_secret.logger_credential[each.key].versionless_id
++    secret_id          = azapi_resource.logger_credential[each.key].output.properties.secretUri
+     identity_client_id = var.managed_identity_client_id
+   }
+ }
+diff --git a/modules/apim-telemetry/outputs.tf b/modules/apim-telemetry/outputs.tf
+index 5c97ede..0562f64 100644
+--- a/modules/apim-telemetry/outputs.tf
++++ b/modules/apim-telemetry/outputs.tf
+@@ -30,7 +30,7 @@ output "logger_names" {
+ 
+ output "logger_credential_named_values" {
+   description = "Key Vault-backed named values holding the logger credentials (name => Key Vault secret versionless ID); empty when credentials_in_key_vault = false."
+-  value       = { for k, nv in azurerm_api_management_named_value.logger_credential : k => azurerm_key_vault_secret.logger_credential[k].versionless_id }
++  value       = { for k, nv in azurerm_api_management_named_value.logger_credential : k => azapi_resource.logger_credential[k].output.properties.secretUri }
+ }
+ 
+ output "logger_identity_client_id" {
+diff --git a/stacks/llm-backend-onboarding/fragments/frag-set-llm-usage.xml b/stacks/llm-backend-onboarding/fragments/frag-set-llm-usage.xml
+index e96d22a..9e3287c 100644
+--- a/stacks/llm-backend-onboarding/fragments/frag-set-llm-usage.xml
++++ b/stacks/llm-backend-onboarding/fragments/frag-set-llm-usage.xml
+@@ -18,7 +18,13 @@
+                 <dimension name="appId" value="@((string)context.Variables.GetValueOrDefault<string>("appId", context.Subscription?.Id ?? "Portal-Admin-Sub"))" />
+ 
+                 <!-- CUSTOM DIMENSIONS: Allows defining additional context for LLM usage -->
+-                <dimension name="customDimension1" value="@((string)context.Variables.GetValueOrDefault<string>("customDimension1", "NA"))" />
++                <!-- customDimension1 = caller Entra object id (oid) when a bearer token is sent, else NA. Validation is done by the security handler (jwt_required), this only reads the claim. -->
++                <dimension name="customDimension1" value="@{
++                    var v = (string)context.Variables.GetValueOrDefault<string>("customDimension1", "");
++                    if (v != "") { return v; }
++                    var jwt = context.Request.Headers.GetValueOrDefault("Authorization", "").Split(' ').Last().AsJwt();
++                    return jwt?.Claims.GetValueOrDefault("oid", new string[0]).FirstOrDefault() ?? "NA";
++                }" />
+                 <dimension name="customDimension2" value="@((string)context.Variables.GetValueOrDefault<string>("customDimension2", "NA"))" />
+ 
+             </llm-emit-token-metric>
