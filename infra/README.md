@@ -1,0 +1,243 @@
+# Deploy guide: get ready, up to `az login`
+
+This guide takes you from a clean machine to a working gateway: tools, code, `az login`, the stacks, the edge, tests, lock-down and teardown. Sections 1-6 are setup, up to and including `az login`; sections 7-13 are the deployment. Background and design are in the [main README](../README.md).
+
+Folder map:
+
+| Path | What it is |
+|---|---|
+| `template-patches/` | Our three fixes to the open-source template, as a git patch |
+| `env-example/eu/` | Example tfvars (placeholders) for one region |
+| `scripts/deploy.ps1` | Runs one template stack with local Terraform state |
+| `edge/` | Our own Terraform for Application Gateways + Front Door + WAF + peering |
+
+## 1. What you need
+
+| Need | Detail |
+|---|---|
+| Azure subscription | You are **Owner**, or Contributor plus User Access Administrator (the stacks create role assignments). |
+| Regional capacity | App Service **WS1** (Logic App), Cosmos DB, APIM v2 (StandardV2) and Foundry quota for the models you deploy (we used `gpt-4.1-mini`) in **each** region. Check before you start; East US failed for us, East US 2 worked. |
+| Azure Policy | If your policy blocks public access on Key Vault or storage (ours did), data-plane writes from your laptop fail; the patch handles Key Vault, and state stays local. See the README, section 5. |
+| Marketplace | Only for Claude models: a subscription where Marketplace purchases are allowed. |
+| Entra permissions | Optional. Application Administrator (or higher) only if you will validate tokens (README 3.6). |
+
+## 2. Install the tools
+
+Windows (PowerShell 7). Skip anything you already have.
+
+```powershell
+winget install --id Microsoft.PowerShell -e
+winget install --id Microsoft.AzureCLI -e
+winget install --id Git.Git -e
+winget install --id Hashicorp.Terraform -e      # needs 1.11 or later (the template requires ~> 1.11)
+```
+
+Open a **new** PowerShell 7 window, then check:
+
+```powershell
+$PSVersionTable.PSVersion     # 7.x
+az version                    # 2.67 or later
+git --version
+terraform version             # 1.11 or later
+```
+
+## 3. Get the code
+
+Put the two repos **side by side** (the scripts expect the template in `..\terraform-ai-gateway-landing-zone`):
+
+```powershell
+mkdir C:\repos ; cd C:\repos
+git clone <this-repo-url> whitecase_repo
+git clone https://github.com/Azure/terraform-ai-gateway-landing-zone.git
+cd terraform-ai-gateway-landing-zone
+git checkout dabecf2                 # the template version we tested
+git apply --ignore-whitespace ..\whitecase_repo\infra\template-patches\ai-gateway-landing-zone.patch
+git status --short                   # should list 3 modified files
+cd ..\whitecase_repo
+```
+
+If `git apply` complains, the template moved on; stay on `dabecf2`.
+
+## 4. Decide your values
+
+Write these down; you need them in the tfvars files:
+
+- Subscription ID.
+- Workload short name (we used `wcgw`; it becomes part of every resource name, so keep it short).
+- Regions: EU `swedencentral`, US `eastus2` in our setup.
+- Address space per region, at least a `/22`, not overlapping (`10.170.0.0/22` EU, `10.171.0.0/22` US). The regions are peered.
+- Your own network? Choose `network_mode` (`greenfield`, `alz_spoke` or `byo`); see README section 4d.
+- Publisher name and email for APIM, and a cost-center tag.
+- Your Entra object ID (you get it after login, step 6).
+
+## 5. Run PowerShell scripts
+
+`deploy.ps1` is a local script. If your execution policy blocks it:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+## 6. Sign in to Azure (`az login`)
+
+```powershell
+az login --tenant <tenant-id-or-domain>
+az account set --subscription <subscription-id>
+az account show --query "{name:name, id:id, tenant:tenantId}" -o table     # confirm it is the right one
+
+# Your object id (used for secret_writer_principal_ids / secret_reader_principal_ids in platform.tfvars)
+az ad signed-in-user show --query id -o tsv
+```
+
+Notes:
+- If you use Privileged Identity Management, **activate the role before** `az login`, or run `az login` again afterwards so the token picks it up.
+- On a machine without a browser, use `az login --use-device-code`.
+- Register the resource providers once per subscription (safe to re-run):
+
+```powershell
+"Microsoft.ApiManagement","Microsoft.CognitiveServices","Microsoft.Network","Microsoft.Cdn","Microsoft.EventHub",
+"Microsoft.DocumentDB","Microsoft.Logic","Microsoft.Web","Microsoft.KeyVault","Microsoft.Storage","Microsoft.Insights",
+"Microsoft.OperationalInsights","Microsoft.ManagedIdentity","Microsoft.Authorization" |
+  ForEach-Object { az provider register --namespace $_ --wait }
+```
+
+## 7. Create the environment folders
+
+One folder per region inside the template clone. Run from the `whitecase_repo` folder:
+
+```powershell
+$t = "..\terraform-ai-gateway-landing-zone\environments"
+Copy-Item infra\env-example\eu $t\eu -Recurse
+Copy-Item infra\env-example\eu $t\us -Recurse
+```
+
+Edit every `<PLACEHOLDER>` in the copied files (search for `<`):
+
+| File | What to set |
+|---|---|
+| `common.tfvars` | `subscription_id`, `workload`, `environment`, `location`, `network_mode`, tags |
+| `network.tfvars` | `address_space` (and the `alz_spoke` block if you use your own VNet) |
+| `platform.tfvars` | APIM `publisher_name` and `publisher_email`, Foundry `location` and models, your object ID in `secret_writer_principal_ids` and `secret_reader_principal_ids` |
+| `contract-example.tfvars` | Use-case name, `allowed_models`, token limits (copy it for each use case) |
+
+For the **US** folder change: `environment = "us"`, `location = "eastus2"`, `address_space = "10.171.0.0/22"`, and Foundry `location = "eastus2"`.
+
+Check the folder before you run anything:
+
+```powershell
+Get-ChildItem $t\eu, $t\us
+Select-String -Path $t\eu\*.tfvars, $t\us\*.tfvars -Pattern '<[A-Za-z-]+>'     # should print nothing
+```
+
+## 8. Deploy the stacks (per region)
+
+Run in this order for `eu`, then for `us` (the two regions are independent and can run at the same time in two windows). Each run does `init`, `plan` and `apply`.
+
+```powershell
+$e = 'eu'                  # then repeat everything with 'us'
+.\infra\scripts\deploy.ps1 -Env $e -Stack bootstrap                  # resource group, state storage account
+.\infra\scripts\deploy.ps1 -Env $e -Stack network                    # VNet, subnets, NSGs, private DNS zones
+.\infra\scripts\deploy.ps1 -Env $e -Stack platform                   # APIM, Foundry, Event Hub, Cosmos, Logic App... 30-60 min
+.\infra\scripts\deploy.ps1 -Env $e -Stack gateway-config             # APIM APIs, backends, policies
+.\infra\scripts\deploy.ps1 -Env $e -Stack llm-backend-onboarding     # model backends, token metrics (our oid fragment)
+.\infra\scripts\deploy.ps1 -Env $e -Stack access-contracts -Name contract-example   # one run per use case
+```
+
+- To preview without changing anything, add `-PlanOnly`.
+- State is **local**: `..\terraform-ai-gateway-landing-zone\environments\<env>\*.tfstate`. Back it up and never delete it. These files can hold secrets and are git-ignored.
+- If a run fails, read the error, fix it and run the same command again; Terraform picks up where it stopped.
+- If `platform` fails on quota or capacity, change the region or SKU in the tfvars. A failed region leaves a partial resource group; re-running `platform` in the same environment is safe.
+
+Expected end state per region: resource group `rg-<workload>-<env>` containing an APIM instance, a Foundry account with private endpoint, Application Insights, Key Vault, Event Hub, Cosmos DB and a Logic App.
+
+## 9. Deploy the edge (Application Gateways + Front Door)
+
+```powershell
+cd infra\edge
+Copy-Item both.tfvars.example both.tfvars
+```
+
+Edit `both.tfvars`: subscription ID, and for each region the resource group, VNet name, `appgw_prefix` (a free `/24` in that VNet) and the APIM host name. Get the APIM names:
+
+```powershell
+terraform output -state=..\..\..\terraform-ai-gateway-landing-zone\environments\eu\platform.tfstate apim_name
+terraform output -state=..\..\..\terraform-ai-gateway-landing-zone\environments\us\platform.tfstate apim_name
+```
+
+Then:
+
+```powershell
+terraform init
+terraform plan  -var-file=both.tfvars
+terraform apply -var-file=both.tfvars          # ~15-25 min
+terraform output                               # Front Door endpoint host name
+```
+
+- Only one region? Remove the other entry from `regions`.
+- `allowed_client_cidrs` is `0.0.0.0/0` for testing. Set it to your firm's egress ranges before go-live (overlapping ranges are rejected by the WAF).
+- Front Door needs **10-20 minutes** after apply before a route answers. A generic 404 means "not ready yet".
+- If an Application Gateway shows `Stopped`, Front Door returns 504: `az network application-gateway start -g <rg> -n <agw-name>`.
+
+## 10. Test
+
+```powershell
+$sub = "<subscription-id>"; $rg = "rg-<workload>-eu"; $apim = "<eu-apim-name>"
+$key = (az rest --method post --url "https://management.azure.com/subscriptions/$sub/resourceGroups/$rg/providers/Microsoft.ApiManagement/service/$apim/subscriptions/<contract-subscription-name>/listSecrets?api-version=2024-05-01" | ConvertFrom-Json).primaryKey
+$fd  = "https://<front-door-endpoint-host>"
+'{"messages":[{"role":"user","content":"Say hi"}],"max_tokens":20}' | Set-Content body.json -NoNewline
+curl.exe -s -w "`nHTTP %{http_code}`n" -X POST "$fd/eu/openai/deployments/gpt-4.1-mini/chat/completions?api-version=2024-10-21" -H "api-key: $key" -H "Content-Type: application/json" --data-binary "@body.json"
+```
+
+| Call | Expected |
+|---|---|
+| Valid key, model in `allowed_models` | 200 |
+| Wrong key | 401 |
+| Valid key, model not in `allowed_models` | 403 |
+| Same call to the Application Gateway IP directly | No answer (only Front Door can reach it) |
+| `/us/...` with a US key | 200 (allow 10 minutes after the first apply) |
+
+Metrics (a few minutes later): Application Insights `appi-apim-<workload>-<env>` > Logs:
+
+```kusto
+customMetrics
+| where name == "azure.ai_gateway.client.token.usage" or name == "Total Tokens"
+| project timestamp, name, value,
+          product = tostring(customDimensions.productName),
+          model = tostring(customDimensions.deploymentName),
+          subscriptionId = tostring(customDimensions.appId),
+          oid = tostring(customDimensions.customDimension1)
+```
+
+`oid` is `NA` when the caller sent no bearer token.
+
+## 11. Lock it down (last)
+
+1. Set the real `allowed_client_cidrs` in `both.tfvars` and re-apply the edge.
+2. In `platform.tfvars` set `public_network_access = false` and re-run the `platform` stack for each region (a second apply; APIM v2 can't be created with public access closed).
+3. Re-test through Front Door only. To test APIM directly you must be inside the VNet.
+
+## 12. Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| `git apply` fails | Template is not at `dabecf2`. `git checkout dabecf2`. |
+| Key Vault `403` during `platform` | Policy closes Key Vault to the public. The patch writes secrets through ARM; confirm the patch is applied. |
+| `QuotaExceeded` / capacity error | Different region or SKU; check quota first. |
+| Front Door 404 | Route not propagated yet; wait up to 20 minutes. |
+| Front Door 403 | WAF IP allow-list; check `allowed_client_cidrs`. |
+| Front Door 504 | Application Gateway stopped or unhealthy; start it. |
+| 404 from APIM with `api-version` missing | The AppGW rewrite must keep the query string (already in `edge/main.tf`). |
+| 401 after failover to the other region | APIM keys are per instance; see README section 4. |
+
+## 13. Tear down
+
+```powershell
+cd infra\edge ; terraform destroy -var-file=both.tfvars
+az group delete -n rg-<workload>-eu -y --no-wait
+az group delete -n rg-<workload>-us -y --no-wait
+az group delete -n rg-<workload>-eu-tfstate -y --no-wait     # created by bootstrap
+```
+
+Costly while running: 2x APIM StandardV2, Front Door Premium, 2x WAF v2 Application Gateway, Cosmos DB, Event Hub and the Logic App. APIM names stay reserved for a while after deletion (soft delete).
+
+What next: add use cases and users (README sections 4 and 4a), connect Foundry agent landing zones (README 4c).
