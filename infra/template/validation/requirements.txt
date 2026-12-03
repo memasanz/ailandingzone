@@ -1,0 +1,24 @@
+# Dependencies of the validation notebooks and their helpers (validation/shared).
+#   pip install -r validation/requirements.txt
+# The Azure CLI (az) and Terraform are prerequisites installed separately; see README.md.
+
+# Notebook kernel
+ipykernel
+
+# validation/shared/utils.py, apimtools.py and the notebooks' HTTP calls
+requests
+httpx
+openai
+
+# APIM discovery and key retrieval (validation/shared/apimtools.py)
+azure-identity
+azure-mgmt-apimanagement
+
+# Charts in the access-contracts notebook
+matplotlib
+numpy
+
+# Acceptance tests (citadel-acceptance-tests.ipynb, shared/acceptance.py): access contract tfvars parsing,
+# and the optional Cosmos DB read of the usage records (PBI-001)
+python-hcl2
+azure-cosmos

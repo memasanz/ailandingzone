@@ -22,8 +22,6 @@ tfplan
 *.pfx
 secrets/
 
-# Microsoft template (cloned by setup-template.ps1; not committed)
-infra/template/
 
 .playwright-mcp/
 _tmp.md
