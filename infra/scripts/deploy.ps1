@@ -14,7 +14,7 @@
 param(
   [Parameter(Mandatory)][string]$Env,
   [Parameter(Mandatory)][ValidateSet('bootstrap','identity','network','platform','gateway-config','llm-backend-onboarding','access-contracts')][string]$Stack,
-  [string]$TemplateRoot = (Join-Path (Split-Path $PSScriptRoot -Parent | Split-Path -Parent | Split-Path -Parent) 'terraform-ai-gateway-landing-zone'),
+  [string]$TemplateRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'template'),   # created by setup-template.ps1
   [string]$Name = '',      # tfvars base name when it differs from the stack (access-contracts: one file per contract)
   [switch]$PlanOnly
 )

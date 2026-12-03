@@ -22,7 +22,9 @@ tfplan
 *.pfx
 secrets/
 
-# Tooling output
+# Microsoft template (cloned by setup-template.ps1; not committed)
+infra/template/
+
 .playwright-mcp/
 _tmp.md
 ~$*.docx

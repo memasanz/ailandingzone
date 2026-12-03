@@ -209,6 +209,104 @@ Get-ChildItem $t\eu, $t\us
 Select-String -Path $t\eu\*.tfvars, $t\us\*.tfvars -Pattern '<[A-Za-z-]+>'     # should print nothing
 ```
 
+### 7.1 Every variable you set
+
+Variables not listed here keep the template's defaults. "Must match" means the same value has to appear in more than one file.
+
+**`common.tfvars`** (used by every stack)
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `workload` | `"wcgw"` | Short name in every resource name. Keep it short. **Must match** `name_prefix` in `edge`. |
+| `environment` | `"eu"` / `"us"` | One value per region folder. Part of every resource name. |
+| `location` | `"swedencentral"` / `"eastus2"` | Azure region for that folder. |
+| `subscription_id` | `"<guid>"` | Target subscription. |
+| `network_mode` | `"greenfield"` | `greenfield`, `alz_spoke` or `byo` (README 4d). |
+| `tags` | `{ Workload=..., Environment=..., CostCenter=... }` | Applied to everything. |
+
+**`bootstrap.tfvars`**
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `github` | `null` | `null` for a laptop or runner; set only for GitHub OIDC pipelines. |
+| `pipeline_identity_mode` | `"single"` | `single` for sandbox, `pair` (plan and apply identities) for production. |
+| `graph_permissions` | `false` | `true` needs Privileged Role Administrator. Leave `false`. |
+
+**`network.tfvars`**
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `address_space` | `"10.170.0.0/22"` | VNet range, at least `/22`. EU and US must **not overlap** (they are peered). |
+| `apim_vnet_mode` | `"integration"` | **Must match** `apim.vnet_mode` in `platform.tfvars`. |
+| `subnets_enabled` | `{ logic_app = true, agent = true, ase = false, cicd = false }` | Which optional subnets to create. `logic_app` must be `true` for Workflow Standard hosting. |
+| `subnet_prefixes` | (optional) | Override the automatic subnet ranges. |
+| `alz_spoke` | (optional) | `{ vended_vnet_id, hub_firewall_ip }`, only for `alz_spoke` mode. |
+| `private_dns` | (optional) | Extra DNS links; see README 4d. |
+
+**`platform.tfvars`**
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `apim.sku` | `"StandardV2"` | v2 tier needed for the Claude token metric. |
+| `apim.vnet_mode` | `"integration"` | Outbound through the VNet. **Must match** `apim_vnet_mode`. |
+| `apim.private_endpoint` | `true` | Private inbound address. Needed for the Application Gateway to reach APIM. |
+| `apim.public_network_access` | `true`, later `false` | `true` for the first apply, `false` on the second (section 11). |
+| `apim.publisher_name` / `publisher_email` | your company | Required by APIM. |
+| `foundry.instances` | `[{ location = "swedencentral" }]` | One Foundry account per entry. Use `eastus2` for US. |
+| `foundry.models` | `[{ name, version, sku, capacity }]` | Models to deploy. Capacity is in thousands of tokens per minute. |
+| `usage_pipeline.logic_app.hosting` | `"workflow_standard"` | Needs App Service WS1 quota in the region. |
+| `deny_storage_shared_key` | `false` | Logic App Standard needs shared-key storage access. |
+| `secret_writer_principal_ids` / `secret_reader_principal_ids` | `{ me = "<your object id>" }` | Who can write and read Key Vault secrets. Get it with `az ad signed-in-user show --query id -o tsv`. |
+
+**`gateway-config.tfvars`**
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `entra_auth.enabled` | `false` | `true` only after the `identity` stack (README 3.6). Never set `jwt_required`. |
+| `features.*` | all `false` | Optional add-ons: PII redaction, content safety, Document Intelligence, MCP sample, API Center onboarding. |
+
+**`llm-backend-onboarding.tfvars`**
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `inference_api_type` | `"OpenAIV1"` | API shape exposed by the gateway. |
+| `features.*` | `false` | `unified_ai_api`, `api_center_onboarding`. |
+| `model_aliases` | `[{ name="fast", models=["gpt-4.1-mini"], strategy="priority" }]` | Friendly model names that map to real models. Contracts can allow an alias. |
+
+**One file per use case, for example `contract-example.tfvars`** (`access-contracts` stack)
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `use_case` | `{ business_unit, use_case_name, environment }` | Names the APIM product `LLM-<BU>-<UseCase>-<ENV>`. |
+| `api_name_mapping` | `{ LLM = ["azure-openai-api", "universal-llm-api"] }` | Which APIs the product exposes. Leave as is. |
+| `services[].code` | `"LLM"` | Service group; leave as is. |
+| `services[].endpoint_secret_name` / `api_key_secret_name` | `"Litigation-Research-KEY"` | Key Vault secret names (only used if Key Vault writing is on). |
+| `services[].allowed_models` | `["gpt-4.1-mini", "fast"]` | Models this contract may call. Anything else returns 403. |
+| `services[].token_limit` | `{ tokens_per_minute, token_quota, token_quota_period }` | Rate and quota (`Monthly`, etc.). |
+| `key_vault` | `{ enabled = false, id = null }` | `false` when you deploy from outside the VNet; read the key from APIM instead. |
+
+**`infra\edge\both.tfvars`**
+
+| Variable | Example | Meaning |
+|---|---|---|
+| `subscription_id` | `"<guid>"` | Same subscription. |
+| `name_prefix` | default `"wcgw"` | **Must match** `workload`. Set it if you changed `workload`. |
+| `regions.<key>.location` | `"swedencentral"` | Region of that gateway. |
+| `regions.<key>.resource_group` | `"rg-wcgw-eu"` | Resource group created by `bootstrap`. |
+| `regions.<key>.vnet_name` | `"vnet-wcgw-eu"` | VNet created by `network`. |
+| `regions.<key>.appgw_prefix` | `"10.170.1.0/24"` | A free `/24` **inside that VNet** (not used by another subnet). |
+| `regions.<key>.apim_fqdn` | `"<apim-name>.azure-api.net"` | APIM host name from the `platform` output. |
+| `allowed_client_cidrs` | `["0.0.0.0/0"]` | Allowed public IPs. Open for testing; firm egress ranges for production. Ranges must not overlap. |
+
+**Values to look up after deploying**
+
+| Value | Where to get it |
+|---|---|
+| APIM name | `terraform output -state=<template>\environments\<env>\platform.tfstate apim_name` |
+| VNet and resource group names | The Azure portal, or `az network vnet list -g rg-<workload>-<env> -o table` |
+| Your object ID | `az ad signed-in-user show --query id -o tsv` |
+| Contract subscription name | APIM > Subscriptions, or the product name plus `-SUB-01` |
+
 ## 8. Deploy the stacks (per region)
 
 Run in this order for `eu`, then for `us` (the two regions are independent and can run at the same time in two windows). Each run does `init`, `plan` and `apply`.
